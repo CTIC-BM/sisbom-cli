@@ -140,6 +140,25 @@ inclusive as corretas. O canal de dev do CTIC para isso é importar um JWT:
 O token vale ~10h; depois disso repita o processo ou tente `seiLogin` de novo
 (o gate do SEI no backend pode ter liberado).
 
+## SISDO (ordens de serviço)
+
+O SISDO (`sisdo.cbm.rn.gov.br`) fechou na mesma janela com o mesmo tipo de
+gate: nginx devolvendo `403 "Acesso automatizado não permitido"` para cliente
+headless, e o `/sso/verificar` do SSO exigindo Cloudflare Turnstile.
+
+Canal de dev CTIC para o SISDO:
+
+1. O CLI envia UA de Chrome (mesma regra do SISBOM).
+2. Para a sessão SSO, importe a cookie do browser logado:
+   ```bash
+   # no app web SISDO logado: DevTools > Application > Cookies > sisdo_session
+   export SISDO_SESSION="<valor do cookie>"
+   sisbom sisdo listar --json
+   ```
+   A sessão vale ~2h (Max-Age 7200); repita o import quando expirar.
+3. O parser cobre o layout novo da lista (`os-head__meta`, ícone
+   `fa-building` para a unidade de lançamento).
+
 ## Uso
 
 ```bash

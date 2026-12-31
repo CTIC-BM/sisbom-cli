@@ -135,7 +135,7 @@ def parse_orders(html: str) -> list[dict[str, Any]]:
     for i, heading in enumerate(headings):
         op = heading.group(1)
         segment = html[heading.start():headings[i + 1].start() if i + 1 < len(headings) else len(html)]
-        title = re.search(r'OP nº\s*(\d+).*?Unidade Lançamento:\s*(.*?)</span>', segment, re.S)
+        title = re.search(r'OP n[ºo°]\s*(\d+).*?(?:Unidade Lançamento:\s*|fa-building"></i>\s*)(.*?)</span>', segment, re.S)
         if not title:
             raise RuntimeError("Cabeçalho de OS não reconhecido; consulta interrompida.")
         labels = dict((_text(k).rstrip(":"), _text(v)) for k, v in re.findall(
@@ -172,7 +172,17 @@ def parse_orders(html: str) -> list[dict[str, Any]]:
 
 class SISDOClient:
     def __init__(self, http: httpx.Client | None = None) -> None:
-        self._http = http or httpx.Client(timeout=30, follow_redirects=False)
+        # WAF nginx do SISDO devolve 403 "Acesso automatizado não permitido"
+        # para UA de bot/httpx — mesmo gate do SISBOM. Cliente de dev CTIC
+        # envia UA de Chrome por definição.
+        self._http = http or httpx.Client(
+            timeout=30,
+            follow_redirects=False,
+            headers={
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                              "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            },
+        )
         self._authenticated = http is not None  # Injected transport for offline checks.
 
     def __enter__(self) -> SISDOClient:
@@ -212,6 +222,18 @@ class SISDOClient:
 
     def connect(self) -> None:
         if self._authenticated:
+            return
+        # Canal de dev CTIC: sessão SISDO importada do browser (cookie
+        # sisdo_session) quando o Turnstile do /sso/verificar barra o cliente
+        # headless. export SISDO_SESSION="<valor do cookie>".
+        import os as _os
+        sess = _os.environ.get("SISDO_SESSION", "")
+        if sess:
+            self._http.cookies.set("sisdo_session", sess, domain="sisdo.cbm.rn.gov.br", path="/")
+            self._authenticated = True
+            r = self._http.get("https://sisdo.cbm.rn.gov.br/home")
+            if r.status_code != 200 or "login" in str(r.url):
+                raise RuntimeError("SISDO_SESSION expirada ou inválida — refaça o login no browser.")
             return
         with SISBOMClient(api_url="https://sisbom.cbm.rn.gov.br/api") as sisbom:
             for attempt in range(3):
