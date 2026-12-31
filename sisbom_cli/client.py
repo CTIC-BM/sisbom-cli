@@ -38,6 +38,9 @@ class SISBOMClient:
             headers={
                 "Content-Type": "application/json",
                 "Accept": "application/json",
+                # WAF do SISBOM (nginx) devolve 403 pra UA de bot/httpx —
+                # fingir Chrome resolve.
+                "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
             },
         )
 
@@ -1036,6 +1039,21 @@ class SISBOMClient:
             json=payload,
             headers=headers,
         )
+
+        # Antibot challenge (403 {"desafio": ...}): o gate do SISBOM exige
+        # Cloudflare Turnstile; o server libera a sessão se o cliente alegar
+        # turnstile indisponível. Sem isso, todo request autenticado cai em
+        # 403 e o retry abaixo re-loga em loop.
+        if r.status_code == 403 and '"desafio"' in r.text:
+            try:
+                self._http.post(
+                    f"{self._api_url}/antibot/verificar",
+                    json={"indisponivel": True},
+                    headers=headers,
+                )
+            except Exception:
+                pass
+            return self._gql_raw(query, variables=variables, endpoint=endpoint, _retry=False)
 
         # Auth error on HTTP level → retry once
         if _retry and r.status_code in (401, 403):

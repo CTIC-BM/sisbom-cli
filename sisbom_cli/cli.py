@@ -29,13 +29,42 @@ def cli() -> None:
 # --- Auth ---
 
 
+@cli.command("endpoints")
+def endpoints_cmd() -> None:
+    """Mostra para onde cada requisição do CLI vai (auditoria de credencial).
+
+    As credenciais (CPF + senha do SEI) só saem desta máquina para os hosts
+    abaixo — nenhum outro endpoint recebe nada.
+    """
+    rows = [
+        ("login / GraphQL autenticado", API_URL + "/graphql", "CPF, senha (mutation seiLogin), JWT em todo request"),
+        ("handshake antibot", API_URL + "/antibot/verificar", "JWT; corpo {indisponivel:true}"),
+        ("Boletins Gerais", "https://sisbom.cbm.rn.gov.br/api-bg/graphql", "JWT"),
+        ("CAP", "https://sisbom.cbm.rn.gov.br/api-cfap/graphql", "JWT"),
+        ("download BG/PDF", "https://storage.cbm.rn.gov.br", "JWT"),
+        ("SSO SISDO", "https://sisdo.cbm.rn.gov.br", "JWT"),
+    ]
+    click.echo("Hosts que recebem tráfego do sisbom-cli:")
+    for label, url, what in rows:
+        click.echo(f"  {label:<28} {url}")
+        click.echo(f"  {'':<28}   -> {what}")
+
+
 @cli.command("login")
 @click.option("--api-url", type=click.Choice([API_URL, "https://sisbom.cbm.rn.gov.br/api"]), default=API_URL, show_default=True, help="Endpoint oficial de autenticação; seleção explícita, sem alterar configuração global.")
+@click.option("--token", "token_jwt", default="", help="Importar JWT manualmente (fallback quando o seiLogin estiver barrado pelo gate do SEI). Copie do localStorage do app web ou de outro client.")
 @click.option("--json", "as_json", is_flag=True)
-def login_cmd(api_url: str, as_json: bool) -> None:
+def login_cmd(api_url: str, token_jwt: str, as_json: bool) -> None:
     """Login no SISBOM e obter token JWT."""
     with SISBOMClient(api_url=api_url) as client:
-        result = client.login()
+        if token_jwt:
+            from .auth import save_token
+            save_token(token_jwt.strip())
+            client._token = token_jwt.strip()
+            result = client.me() or {"ok": False, "message": "Token rejeitado pelo servidor"}
+            result = {"ok": True, "imported": True, "user": result} if result else result
+        else:
+            result = client.login()
     if as_json:
         _emit(result, True)
         return

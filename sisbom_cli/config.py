@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 # API endpoints
-API_URL = "https://us-central1-cfap-app.cloudfunctions.net/api_sisbom"
+API_URL = "https://sisbom.cbm.rn.gov.br/api-sisbom"
 # Public Boletins GraphQL service used by the current SISBOM web app.
 API_BG = "https://sisbom.cbm.rn.gov.br/api-bg"
 STORAGE_URL = "https://storage.cbm.rn.gov.br"

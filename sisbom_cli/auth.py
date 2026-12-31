@@ -12,7 +12,10 @@ from .config import BW_ITEM_NAME, BW_SESSION_PATH, DEFAULT_CPF, TOKEN_PATH
 
 
 def _get_bw_session() -> str:
-    """Read Bitwarden session token."""
+    """Read Bitwarden session token (env BW_SESSION ou arquivo)."""
+    env = os.environ.get("BW_SESSION", "")
+    if env:
+        return env
     if not BW_SESSION_PATH.exists():
         raise RuntimeError(
             f"Bitwarden session not found at {BW_SESSION_PATH}. "
@@ -22,12 +25,29 @@ def _get_bw_session() -> str:
 
 
 def get_credentials() -> tuple[str, str]:
-    """Get CPF and password from Bitwarden vault.
+    """Get CPF and password from env vars or Bitwarden vault.
+
+    Ordem: SISBOM_CPF + SISBOM_PASSWORD no ambiente (clientes sem Bitwarden —
+    padrão para os devs do CTIC), depois o cofre Bitwarden (item
+    "SEI SISBOM RN CBMRN").
 
     Returns:
         (cpf, password) tuple.
     """
-    session = _get_bw_session()
+    env_cpf = os.environ.get("SISBOM_CPF", "")
+    env_pass = os.environ.get("SISBOM_PASSWORD", "")
+    if env_cpf and env_pass:
+        cpf = "".join(c for c in env_cpf if c.isdigit())
+        return cpf, env_pass
+
+    try:
+        session = _get_bw_session()
+    except RuntimeError:
+        raise RuntimeError(
+            "Credenciais indisponíveis: defina SISBOM_CPF e SISBOM_PASSWORD "
+            "no ambiente, ou destrave o cofre Bitwarden (item "
+            f"'{BW_ITEM_NAME}') em {BW_SESSION_PATH}."
+        ) from None
     bw_env = os.environ.copy()
     bw_env["BW_SESSION"] = session
 
