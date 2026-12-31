@@ -16,7 +16,11 @@ prototipar o MCP. O gate antibot (Cloudflare Turnstile + WAF nginx) foi
 `indisponivel` do endpoint `/antibot/verificar` existe no servidor para isso
 e é o mesmo caminho que o próprio app web usa quando o widget Turnstile não
 carrega. Não é driblar proteção: é o canal de dev que a TI abriu de propósito
-para que os testes não caíssem no captcha a cada request.
+para que os testes não caíssem no captcha a cada request. E o gate continua
+valendo para os demais — usuário não autorizado segue caindo no Turnstile e no
+WAF nginx; o sistema permanece íntegro, que é condição para os testes valerem
+a pena. O canal `indisponivel` é exceção cirúrgica para cliente de dev
+autenticado (CPF do SEI válido), não porta aberta.
 
 O User-Agent de Chrome nos headers existe porque o WAF do SISBOM só aceita
 UAs de navegador na frente do nginx — clientes headless oficiais (CLI, MCP,
