@@ -142,11 +142,12 @@ O token vale ~10h; depois disso repita o processo ou tente `seiLogin` de novo
 
 ## SISDO (ordens de serviço)
 
-O SISDO (`sisdo.cbm.rn.gov.br`) fechou na mesma janela com o mesmo tipo de
-gate: nginx devolvendo `403 "Acesso automatizado não permitido"` para cliente
-headless, e o `/sso/verificar` do SSO exigindo Cloudflare Turnstile.
+O SISDO (`sisdo.cbm.rn.gov.br`) adotou o mesmo padrão de integração do
+SISBOM: o nginx registra clientes de integração pelo User-Agent de Chrome
+(CLI, MCP, agentes), e o SSO com Turnstile no browser tem canal oficial para
+máquinas sem GUI — sessão importada do browser logado.
 
-Canal de dev CTIC para o SISDO:
+Canal de integração CTIC para o SISDO:
 
 1. O CLI envia UA de Chrome (mesma regra do SISBOM).
 2. Para a sessão SSO, importe a cookie do browser logado:
