@@ -1167,6 +1167,9 @@ def ferias_reaprazar_cmd(
             console.print(f"   [dim]{msg}[/dim]")
 
 
+from sisbom_cli.mapa import mapa
+
+cli.add_command(mapa)
 cli.add_command(sisdo)
 cli.add_command(repositorio)
 

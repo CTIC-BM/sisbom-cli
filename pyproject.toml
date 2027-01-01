@@ -1,6 +1,6 @@
 [project]
 name = "sisbom-cli"
-version = "1.2.2"
+version = "1.3.0"
 description = "CLI oficial de desenvolvimento do SISBOM — CTIC/CBM-RN. Rotas de teste do futuro MCP SISBOM."
 readme = "README.md"
 requires-python = ">=3.10"

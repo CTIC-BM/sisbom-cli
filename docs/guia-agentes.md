@@ -75,7 +75,7 @@ sisbom mapa-forca-export --lotacao "$LOTACAO_AUTORIZADA" --mes 2026-10 --format 
 
 `mare-sisbom` consulta Natal/RN em `/api/ws/tide_table/YYYY-MM-DD`, dia padrão America/Fortaleza(BRT), valida data/horários/alturas. Display legado alta/baixa usa limiar de altura, não classificação hidrodinâmica comprovada; conservar horários/alturas JSON. `mare` usa tabuademares.com, padrão areia-branca; extração externa tem limites diferentes.
 
-Mapa diário vem de MilitaresMapaForca/MapaGuarnicoesMilitar, conserva viatura/militares/função/atividade/DO. Dia padrão BRT; lotação padrão específica, portanto informe unidade. Mensal conserva dias/DO e admite output; export formatos csv/md. Registro do SISBOM não comprova presença independente nem equivale à previsão Escalador. Não há comando de escrita de mapa.
+Mapa diário vem de MilitaresMapaForca/MapaGuarnicoesMilitar, conserva viatura/militares/função/atividade/DO. Dia padrão BRT; lotação padrão específica, portanto informe unidade. Mensal conserva dias/DO e admite output; export formatos csv/md. Registro do SISBOM não comprova presença independente nem equivale à previsão Escalador. O novo [sisbom mapa](mapa.md) permite escrita oficial apenas com autorização explícita e --confirm HASH. Não reutilize a confirmação após falhas.
 
 ## E-Funcional e férias
 
