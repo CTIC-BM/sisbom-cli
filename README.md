@@ -171,6 +171,7 @@ sisbom militar 1123491        # consulta por matrícula
 sisbom diarias                # diárias
 sisbom lotacoes               # lotações
 sisbom aniversariantes        # quem faz anos no mês
+sisbom mapa --help            # Cadastro e edição com prévia: docs/mapa.md
 sisbom mapa-forca             # DO mensal / disposição nas viaturas
 sisbom efuncional             # e-Funcional em PDF
 sisbom sisdo                  # ordens de serviço (SSO do SISBOM)
