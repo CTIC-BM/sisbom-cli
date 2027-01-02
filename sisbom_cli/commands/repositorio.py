@@ -1,7 +1,6 @@
 """Browserless RI workflow. Auth is cache-only; mutations are never retried.
 
-Mapped from the SISBOM gestor/service bundles on 2026-10-04. This first
-release registers manuals only, pending curator review. It does not edit,
+PDF submissions are always pending curator review. It does not edit,
 delete, approve, log in, refresh credentials or touch browser sessions.
 """
 from __future__ import annotations
@@ -21,9 +20,12 @@ import httpx
 
 from ..auth import load_token
 
-API = "https://sisbom.cbm.rn.gov.br/api/graphql"
+from ..config import API_URL
+from ..ri_campos import TYPES, CHOICES, FORMATS, classification, units, check_unit
+
+API = API_URL + "/graphql"
 UPLOAD = "https://storage.cbm.rn.gov.br/uploads/index.php"
-QUEUE = "https://sisbom.cbm.rn.gov.br/api/server_side/repositorio"
+QUEUE = API_URL + "/server_side/repositorio"
 FIELDS = """_id tipo nome tema tema_ordem url ordem
 data_legislacao tipo_legislacao status_legislacao data_manual
 data_pop status_pop tipo_processo tipo_trabalho data_trabalho
@@ -57,7 +59,7 @@ def write_json(path, value):
 class RepositoryClient:
     def __init__(self, transport=None):
         self.http = httpx.Client(timeout=60, follow_redirects=False,
-                                 headers={"Accept": "application/json"}, transport=transport)
+                                 headers={"Accept": "application/json", "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"}, transport=transport)
         self.token = None
 
     def close(self):
@@ -148,24 +150,22 @@ class RepositoryClient:
 
 def validate_item(item, root):
     path = (Path(root) / item["arquivo_local"]).resolve()
+    if not path.is_relative_to(Path(root).resolve()) or not path.is_file() or path.stat().st_size>12*1024*1024:
+        raise RuntimeError('PDF fora da raiz, ausente ou superior a 12 MiB.')
     content = path.read_bytes()
     sha = hashlib.sha256(content).hexdigest()
     name = item.get("nome_proposto", "").strip()
     theme = item.get("tema", "").strip()
-    if item.get("tipo") != "manual" or not name or not theme:
-        raise RuntimeError("Primeira versão exige tipo manual, nome e tema explícitos.")
+    if not name or not theme or not item.get("id_fonte"):
+        raise RuntimeError("Informe id_fonte, nome e tema.")
     if re.search(r"\b(bg|boletim|boletins)\b", normalized(name)):
         raise RuntimeError("Boletins Gerais excluídos deste lote.")
     if path.suffix.lower() != ".pdf" or not content.startswith(b"%PDF-"):
-        raise RuntimeError("Manual deve ser PDF válido; extensão não basta.")
+        raise RuntimeError("Documento deve ser PDF válido; extensão não basta.")
     if not content or len(content) > 12 * 1024 * 1024 or sha != item.get("sha256"):
         raise RuntimeError("Hash/tamanho do arquivo diverge do manifesto autorizado.")
-    payload = {"tipo": "manual", "nome": name, "tema": theme, "status_doc": "pendente"}
-    # Optional month omitted when unknown. A publication/upload date is not an edition date.
-    if item.get("data_manual"):
-        if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", item["data_manual"]):
-            raise RuntimeError("data_manual deve ser mês explícito YYYY-MM, sem inferir da data de upload.")
-        payload["data_manual"] = item["data_manual"]
+    payload = {"tipo": item["tipo"], "nome": name, "tema": theme, "status_doc": "pendente"}
+    payload.update(classification(item))
     key = hashlib.sha256(json.dumps([item["id_fonte"], sha, payload], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return path, sha, payload, key
 
@@ -194,6 +194,8 @@ def reconcile(client, entry, rows):
     if len(matches) != 1:
         return {"confirmado": False, "matches": len(matches), "acao": "Reconciliar manualmente; nunca reenviar automaticamente."}
     row = matches[0]
+    if any(row.get(k)!=entry['payload'][k] for k in TYPES[entry['payload']['tipo']] if k in entry['payload']):
+        raise RuntimeError('Classificação divergente. Reconciliar sem repetir o envio.')
     if row.get("status_doc") != "pendente" or client.file_hash(row["url"]) != entry["sha256"]:
         raise RuntimeError("ID encontrado, mas status/hash diverge; interrompido antes do próximo documento.")
     return {"confirmado": True, "id": row["_id"], "url": row["url"], "status_doc": row["status_doc"], "sha256": entry["sha256"]}
@@ -218,9 +220,13 @@ def register(client, item, root, baseline, journal, responsible):
     state["operacoes"][key] = entry
     write_json(journal, state)  # durable intent before the first side effect
     try:
-        with path.open("rb") as file:
+        import io
+        snapshot = path.read_bytes()
+        if hashlib.sha256(snapshot).hexdigest()!=sha:
+            raise RuntimeError('PDF alterado.')
+        with io.BytesIO(snapshot) as file:
             response = client.http.post(UPLOAD, headers=client.headers(),
-                                        data={"folder": "repositorio", "_id": "manual-" + slug(payload["tema"])},
+                                        data={"folder": "repositorio", "_id": payload["tipo"] + "-" + slug(payload["tema"])},
                                         files={"arquivo": (path.name, file, "application/pdf")})
         response.raise_for_status()
         url = response.json().get("url")
@@ -324,7 +330,7 @@ def validate_command(manifesto, raiz):
 @click.option("--responsavel", help="Opcional: deve coincidir com nome curto retornado por me; padrão automático.")
 @click.option("--enviar", is_flag=True, required=True, help="Executar upload e cadastro pendente, com autorização do lote.")
 def register_command(manifesto, raiz, catalogo, diario, responsavel, enviar):
-    """Cadastrar manuais, um por vez; conferir ID/status/hash antes do próximo."""
+    """Cadastrar PDFs, um por vez; conferir ID/status/hash antes do próximo."""
     client = RepositoryClient()
     try:
         client.require_cached_auth()  # BEFORE any HTTP or upload
@@ -335,8 +341,21 @@ def register_command(manifesto, raiz, catalogo, diario, responsavel, enviar):
             raise RuntimeError("Responsável diverge do usuário autenticado; interrompido.")
         items = json.loads(manifesto.read_text())["itens"]
         baseline = json.loads(catalogo.read_text())
+        if isinstance(baseline,dict):
+            records=baseline['registros']
+            if baseline['total']!=len(records):raise RuntimeError('Catálogo incompleto.')
+            baseline=[dict(r,source='Repositorio') for r in records]
+        if not items:raise RuntimeError('Manifesto vazio.')
+        seen=set()
+        tree=units(client) if any(i.get('diretoria_id') for i in items) else []
         for item in items:
-            validate_item(item, raiz)  # all local items pass before first write
+            _,sha,payload,_=validate_item(item,raiz)
+            check_unit(payload,tree)
+            keys={('nome',normalized(payload['nome'])),('sha',sha),('fonte',item['id_fonte'])}
+            if keys & seen:raise RuntimeError('Duplicidade no lote.')
+            seen.update(keys)
+        if any(not r.get('sha256') for r in baseline):
+            click.echo('Aviso: catálogo sem todos os hashes; comparação por título, IDs, URLs e hashes disponíveis.',err=True)
         with locked(diario):
             for item in items:
                 click.echo(json.dumps(register(client, item, raiz, baseline, diario, actual_name), ensure_ascii=False))
@@ -354,10 +373,155 @@ def reconcile_command(diario):
     try:
         state = json.loads(diario.read_text())
         rows = client.records()
-        results = {k: reconcile(client, e, rows) if e.get("url") else {"confirmado": False, "acao": "URL não confirmada; conferir possível arquivo órfão, sem reenviar."}
-                   for k, e in state["operacoes"].items()}
+        results = {
+            k: reconcile(client, e, rows)
+            if e.get("url")
+            else {
+                "confirmado": False,
+                "acao": "URL não confirmada; conferir possível arquivo órfão, sem reenviar.",
+            }
+            for k, e in state["operacoes"].items()
+        }
         click.echo(json.dumps(results, ensure_ascii=False, indent=2))
     except (RuntimeError, KeyError, OSError, ValueError) as error:
         raise click.ClickException(str(error)) from None
     finally:
         client.close()
+
+
+@repositorio.command("campos")
+@click.option("--tipo", type=click.Choice(list(TYPES)))
+@click.option(
+    "--online",
+    is_flag=True,
+    help="Incluir temas por tipo e árvore de lotações da sessão.",
+)
+def campos(tipo, online):
+    """Formulário de classificação; offline por padrão."""
+    kinds = [tipo] if tipo else list(TYPES)
+    data = {
+        "obrigatorios": ["nome", "tema", "tipo", "PDF"],
+        "limite_mib": 12,
+        "campos_api": FIELDS.split(),
+        "tipos": {
+            t: {k: CHOICES.get(k, FORMATS.get(k, "texto")) for k in TYPES[t]}
+            for t in kinds
+        },
+        "curadoria": ["pendente", "revisao", "aprovado", "reprovado"],
+    }
+    if online:
+        c = RepositoryClient()
+        try:
+            c.require_cached_auth()
+            rows = c.records()
+            data["diretorias"] = units(c)
+            data["temas"] = {
+                t: sorted({r["tema"] for r in rows if r["tipo"] == t and r.get("tema")})
+                for t in kinds
+            }
+        except RuntimeError as exc:
+            raise click.ClickException(str(exc)) from None
+        finally:
+            c.close()
+    click.echo(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+@repositorio.command("preparar")
+@click.argument("pdf", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--tipo", type=click.Choice(list(TYPES)), required=True)
+@click.option("--nome", required=True)
+@click.option("--tema", required=True)
+@click.option(
+    "--campo",
+    multiple=True,
+    help="Campo da categoria no formato chave=valor. Repetível.",
+)
+@click.option("--fonte", help="Identificador da origem; padrão: SHA-256 do PDF.")
+@click.option("--dest", type=click.Path(path_type=Path), required=True)
+def preparar(pdf, tipo, nome, tema, campo, fonte, dest):
+    """Cria manifesto de um PDF local, sem rede. Use a pasta do PDF como --raiz."""
+    import os
+
+    try:
+        pdf = pdf.resolve()
+        if pdf.stat().st_size > 12 * 1024 * 1024:
+            raise RuntimeError("PDF superior a 12 MiB.")
+        sha = hashlib.sha256(pdf.read_bytes()).hexdigest()
+        item = dict(
+            tipo=tipo,
+            nome_proposto=nome,
+            tema=tema,
+            id_fonte=fonte or sha,
+            sha256=sha,
+            arquivo_local=pdf.name,
+        )
+        for pair in campo:
+            k, sep, v = pair.partition("=")
+            if not sep or k not in TYPES[tipo] or k in item or not v.strip():
+                raise RuntimeError("Campo inválido ou repetido: " + k)
+            item[k] = v.strip()
+        _, _, payload, key = validate_item(item, pdf.parent)
+        with os.fdopen(
+            os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+            "w",
+            encoding="utf8",
+        ) as out:
+            json.dump({"itens": [item]}, out, ensure_ascii=False, indent=2)
+        click.echo(
+            json.dumps(
+                dict(
+                    envio_executado=False,
+                    sha256=sha,
+                    previa=payload,
+                    chave_idempotencia=key,
+                ),
+                ensure_ascii=False,
+            )
+        )
+    except (OSError, RuntimeError) as exc:
+        raise click.ClickException(str(exc)) from None
+
+
+@repositorio.command("acompanhar")
+@click.option("--id", "rid")
+@click.option(
+    "--status", type=click.Choice(["pendente", "revisao", "aprovado", "reprovado"])
+)
+@click.option("--tipo", type=click.Choice(list(TYPES)))
+@click.option(
+    "--meus", is_flag=True, help="Filtro por nome curto; não comprova identidade."
+)
+def acompanhar(rid, status, tipo, meus):
+    """Consulta o estado documental e as observações de curadoria. Não muda status."""
+    c = RepositoryClient()
+    try:
+        c.require_cached_auth()
+        owner = c.responsible() if meus else None
+        rows = [
+            r
+            for r in c.records()
+            if (not rid or r["_id"] == rid)
+            and (not tipo or r["tipo"] == tipo)
+            and (not status or r["status_doc"] == status)
+            and (not meus or r["responsavel"] == owner)
+        ]
+        if rid and len(rows) != 1:
+            raise RuntimeError("ID não encontrado com esses filtros.")
+        keys = (
+            FIELDS.split()
+            if rid
+            else "_id nome tema tipo data_envio status_doc obs_curador".split()
+        )
+        click.echo(
+            json.dumps(
+                {
+                    "total": len(rows),
+                    "registros": [{k: r.get(k) for k in keys} for r in rows],
+                },
+                ensure_ascii=False,
+            )
+        )
+    except RuntimeError as exc:
+        raise click.ClickException(str(exc)) from None
+    finally:
+        c.close()
