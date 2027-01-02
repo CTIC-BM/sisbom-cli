@@ -30,6 +30,7 @@ Leitura não autoriza escrita nem divulgação. JSON/PDF podem conter nomes, mat
 |Voluntários/perfil/prévia|Leitura/prévia; exportação definitiva desabilitada|
 |Voluntariado-inscrever|Prévia padrão; --executar envia inclusão própria, preserva quartéis atuais e confere perfil|
 |RI listar/fila/reconciliar|Leitura HTTP; snapshots locais|
+|Efetivo|[Planilha consolidada por lotação](efetivo.md); leitura pura, XLSX privado|
 |RI validar|Offline; validação técnica não autoriza upload|
 |RI cadastrar|Upload+CreateRepositorio; PDF pendente, `--enviar` obrigatório|
 |GraphQL raw|Pode conter mutation: inspecione texto, nome do comando query não garante leitura|
