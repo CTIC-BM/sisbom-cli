@@ -30,8 +30,9 @@ Leitura não autoriza escrita nem divulgação. JSON/PDF podem conter nomes, mat
 |Voluntários/perfil/prévia|Leitura/prévia; exportação definitiva desabilitada|
 |Voluntariado-inscrever|Prévia padrão; --executar envia inclusão própria, preserva quartéis atuais e confere perfil|
 |RI listar/fila/reconciliar|Leitura HTTP; snapshots locais|
+|Efetivo|[Planilha consolidada por lotação](efetivo.md); leitura pura, XLSX privado|
 |RI validar|Offline; validação técnica não autoriza upload|
-|RI cadastrar|Upload+CreateRepositorio; somente manual PDF pendente, `--enviar` obrigatório|
+|RI cadastrar|Upload+CreateRepositorio; PDF pendente, `--enviar` obrigatório|
 |GraphQL raw|Pode conter mutation: inspecione texto, nome do comando query não garante leitura|
 
 RI/voluntariado interrompem em sessão, timeout, HTTP, filtros/cabeçalhos divergentes, dados inválidos e paginação inconsistente. Não transformar erro em zero registros. Comandos legados têm saída heterogênea: alguns imprimem erro/não encontrado com exit0. Verifique exit code, formato, resultado, totais e lacunas; não trate qualquer texto como sucesso/PDF. Não exponha erros crus com tickets/segredos. Consultas parciais não comprovam inventário completo.
@@ -155,7 +156,7 @@ sisbom repositorio reconciliar ./privado/diario.json
 
 Listar retorna todos os tipos/status observáveis, sem paginação GraphQL; não comprova cobertura de coleções privadas distintas. Fila exaure DataTables sem filtros, registra IDs/inícios/quantidades e compara catálogo. Total instável, ID inválido/repetido ou página incompleta interrompem; confira confronto_catalogo antes de afirmar cobertura. Snapshots UTC; status cadastral não prova vigência jurídica.
 
-Escrita inicial só manual PDF, assinatura/tamanho até12MiB e SHA igual ao manifesto. Manifesto `{"itens":[...]}` exige id_fonte/arquivo_local/sha256/nome_proposto/tipo/tema; text_sha256 opcional. data_manual apenas mês explícitoYYYY-MM; não inferir de data de upload. raiz resolve arquivos. catalogo é LISTA analisada com source=Repositorio, _id, url e hashes disponíveis. Envelope bruto listar não é esse catálogo de hashes: preparar/analisar primeiro.
+[Classificação e acompanhamento](repositorio.md): PDF, assinatura/tamanho até12MiB e SHA igual ao manifesto. Manifesto `{"itens":[...]}` exige id_fonte/arquivo_local/sha256/nome_proposto/tipo/tema; text_sha256 opcional. data_manual apenas mês explícitoYYYY-MM; não inferir de data de upload. raiz resolve arquivos. catalogo é LISTA analisada com source=Repositorio, _id, url e hashes disponíveis. Também aceita o envelope de listar, sem garantia de deduplicação por conteúdo.
 
 Compara IDs/URLs atuais e bloqueia alteração/correspondência por hash arquivo/texto ou título normalizado em qualquer status. Não substitui análise de órgão/espécie/número/ano/data/versão; mesmo número entre órgãos/anos não prova duplicata. Lacunas download/OCR e adoção institucional ficam explícitas. Temas precisam de confirmação, sem taxonomia inventada.
 
@@ -173,10 +174,10 @@ Responsável vem de me; opção responsavel precisa coincidir. Upload oficial+Cr
 |Serviço|Rota usada|
 |---|---|
 |Legado geral|https://us-central1-cfap-app.cloudfunctions.net/api_sisbom/graphql|
-|Login atual/RI|https://sisbom.cbm.rn.gov.br/api/graphql|
+|Login atual/RI|https://sisbom.cbm.rn.gov.br/api-sisbom/graphql|
 |BG|https://sisbom.cbm.rn.gov.br/api-bg/graphql|
 |Maré|https://sisbom.cbm.rn.gov.br/api/ws/tide_table/YYYY-MM-DD|
-|RI fila|https://sisbom.cbm.rn.gov.br/api/server_side/repositorio|
+|RI fila|https://sisbom.cbm.rn.gov.br/api-sisbom/server_side/repositorio|
 |RI upload|https://storage.cbm.rn.gov.br/uploads/index.php|
 |SISDO|https://sisdo.cbm.rn.gov.br — SSO oficial/forms HTML, cookies em memória|
 
@@ -296,7 +297,7 @@ Executar query GraphQL raw.
 Repositório Institucional HTTP; sem navegador ou renovação de login.
 
 ### `sisbom repositorio cadastrar`
-Cadastrar manuais, um por vez; conferir ID/status/hash antes do próximo.
+Cadastrar PDFs, um por vez; conferir ID/status/hash antes do próximo.
 - `manifesto`: <click.types.Path object at 0x105e9db80>; obrigatório. 
 - `--raiz`: <click.types.Path object at 0x105e9d9a0>; obrigatório. 
 - `--catalogo`: <click.types.Path object at 0x105ea5710>; obrigatório. 
